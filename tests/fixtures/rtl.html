@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>RTL Fixer Fixture — GitHub-issue-like page</title>
+<style>
+  body { font-family: sans-serif; margin: 24px; }
+  .comment { border: 1px solid #ccc; padding: 12px; margin-bottom: 16px; }
+</style>
+</head>
+<body>
+  <h1>App shows a white screen on launch</h1>
+
+  <!-- Persian comment: must gain dir=rtl + right alignment -->
+  <div class="comment">
+    <p id="fa-comment">سلام، این مشکل را من هم دارم. وقتی برنامه را باز می‌کنم، صفحه کاملاً سفید می‌شود و هیچ اتفاقی نمی‌افتد. لطفاً راهنمایی کنید که چطور می‌توانم آن را درست کنم.</p>
+  </div>
+
+  <!-- English comment: must stay untouched -->
+  <div class="comment">
+    <p id="en-comment">Hello, I have the same problem. When I open the app, the screen goes completely white and nothing happens at all. Please let me know how to fix it.</p>
+  </div>
+
+  <!-- Code block containing a Persian comment: must stay untouched -->
+  <pre id="code-block"><code>// این یک توضیح فارسی داخل کد است و نباید دست بخورد
+const answer = 42;
+console.log(answer);</code></pre>
+
+  <!-- English-dominant paragraph with just two Persian words: must stay untouched -->
+  <p id="mixed">This is a long English paragraph about software development, testing procedures, deployment pipelines and release management, with just سلام دنیا inside it.</p>
+
+  <!-- Notion-like contenteditable block: dir must be fixed, structure must stay intact -->
+  <div id="editor" contenteditable="true">
+    <div id="notion-block">این متن داخل یک ویرایشگر زنده نوشته شده است و باید راست‌چین شود تا خواندنش برای کاربران فارسی‌زبان آسان باشد.</div>
+  </div>
+</body>
+</html>

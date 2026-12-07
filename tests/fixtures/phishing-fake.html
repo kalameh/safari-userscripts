@@ -1,0 +1,29 @@
+<!DOCTYPE html>
+<html lang="fa">
+<head>
+<meta charset="utf-8">
+<title>درگاه پرداخت اینترنتی</title>
+</head>
+<body style="padding-top:180px;font-family:sans-serif;">
+  <h1>پرداخت آنلاین</h1>
+  <p>برای تکمیل خرید، اطلاعات کارت خود را وارد کنید.</p>
+  <form id="pay-form" action="/pay" method="post">
+    <div>
+      <label>شماره کارت
+        <input name="cardnumber" autocomplete="cc-number" value="">
+      </label>
+    </div>
+    <div>
+      <label>رمز دوم
+        <input name="pin2" type="password" value="">
+      </label>
+    </div>
+    <div>
+      <label>CVV2
+        <input name="cvv2" value="">
+      </label>
+    </div>
+    <button type="submit">پرداخت</button>
+  </form>
+</body>
+</html>

@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Banner Killer Fixture</title>
+<style>
+  body { font-family: sans-serif; margin: 0; }
+</style>
+</head>
+<body>
+  <!-- Page-built "Open in App" bar (neutral class names, so only the JS layer can catch it): must be hidden -->
+  <div id="topbar" class="top-strip" style="position:fixed;top:0;left:0;right:0;height:56px;background:#222;color:#fff;display:flex;align-items:center;gap:12px;padding:0 14px;z-index:500;">
+    <span>Open in the App for a better experience</span>
+    <a href="https://apps.apple.com/app/id123456789" style="color:#7dd3fc;">Open</a>
+    <button type="button" aria-label="Close" style="margin-left:auto;">×</button>
+  </div>
+
+  <!-- Extra: a non-fixed promo box whose class matches the CSS layer ("app-promo"): must be hidden by CSS -->
+  <div id="promo-css" class="app-promo-box" style="margin-top:80px;padding:10px;background:#fef3c7;">
+    Download our app for exclusive offers!
+  </div>
+
+  <!-- Normal sticky site header with navigation: must survive -->
+  <header id="site-header" style="position:sticky;top:0;height:64px;background:#fff;border-bottom:1px solid #ddd;display:flex;align-items:center;padding:0 16px;z-index:400;">
+    <nav>
+      <a href="/">Home</a> ·
+      <a href="/products">Products</a> ·
+      <a href="/about">About</a> ·
+      <a href="/contact">Contact</a>
+    </nav>
+  </header>
+
+  <!-- Tall promo section (>130px) with app pitch text and a store link: must survive -->
+  <section id="tall-promo" style="height:300px;background:#e0e7ff;padding:20px;">
+    <h2>Get the app today</h2>
+    <p>Open in the app to unlock all features, or get the app from the store and continue in app wherever you go.</p>
+    <a href="https://apps.apple.com/app/id123456789">Download on the App Store</a>
+  </section>
+
+  <main id="content" style="padding:16px;">
+    <h2>Real content</h2>
+    <p>This is the page's main content and it must always stay visible.</p>
+  </main>
+</body>
+</html>
