@@ -31,6 +31,11 @@ A floating button on any page opens a converter panel (its interface is in Persi
 
 *Honest limits: **HEIC decoding works because Safari/iOS decodes HEIC natively at OS level — the same script in a browser without HEIC support (like desktop Chrome) cannot open HEIC files.** **Very large photos are downscaled to iOS canvas limits (max 4096 px per side, ~16 MP total).** **EXIF and other metadata are stripped during conversion** (a privacy plus), **and Live Photos are converted as still images only.***
 
+### 6. Minimal Book Reader — `minimal-book-reader.user.js`
+A beautiful, minimal reader for EPUB and TXT files (its interface is in Persian). A floating book button opens your private bookshelf: pick a book and it is parsed entirely on-device by a built-in, dependency-free ZIP/EPUB engine — paper, light and dark themes, adjustable type size, a chapter list, true RTL layout for Persian/Arabic books, and your reading position is remembered per book, so reopening a book continues where you left off. Books you choose to keep are stored in a small library inside the Userscripts app's own storage (the book bytes are split into chunks), so the shelf is there on any site, ready to reopen.
+
+*Honest limits: **library books live in the Userscripts app's storage on this device only — they are not in iCloud and do not sync between devices, and removing the app or its data removes the library.** **Caps are enforced: at most 10 MB per book and about 40 MB for the whole library, so image-heavy EPUBs may not fit.** A book that does not fit still opens and reads for the session; it just is not stored. **The original file in the Files app is never touched either way.** **The book's own styling is replaced by the reader's typography by design**, and DEFLATE-compressed EPUBs need a modern Safari with DecompressionStream (Safari 16.4+); STORE-only EPUBs work without it.*
+
 ## Installation & setup (iPhone / iPad / Mac)
 
 You only do steps 1–3 once. Each script then takes under a minute to add.
@@ -44,14 +49,15 @@ You only do steps 1–3 once. Each script then takes under a minute to add.
    - [Kill "Open in App" Banners](https://raw.githubusercontent.com/kalameh/safari-userscripts/main/scripts/kill-open-in-app.user.js)
    - [Persian Phishing Guard](https://raw.githubusercontent.com/kalameh/safari-userscripts/main/scripts/persian-phishing-guard.user.js)
    - [Image Converter](https://raw.githubusercontent.com/kalameh/safari-userscripts/main/scripts/image-converter.user.js)
+   - [Minimal Book Reader](https://raw.githubusercontent.com/kalameh/safari-userscripts/main/scripts/minimal-book-reader.user.js)
 
    *Alternative:* download the `.user.js` file, then move it into the Userscripts folder (step 3) with the Files app. The app picks it up automatically.
-5. **Verify it works:** open a GitHub issue with a Persian comment and watch it become right-aligned; open any video page and look for the small PiP button in the video's top-right corner; tap the image icon at the bottom-left of any page to open the converter.
+5. **Verify it works:** open a GitHub issue with a Persian comment and watch it become right-aligned; open any video page and look for the small PiP button in the video's top-right corner; tap the image icon at the bottom-left of any page to open the converter; tap the book icon at the bottom-right of any page to open your bookshelf.
 6. **Updates are automatic.** Each script points its `@updateURL` at this repository, so the Userscripts app fetches new versions by itself — including updates to the Phishing Guard's official-domain list.
 
 ## From a computer
 
-The same `.user.js` files also work in desktop userscript managers such as **Tampermonkey** or **Violentmonkey** (Chrome, Firefox, Edge, desktop Safari): install the manager, open a script's link above, and confirm. Note the Image Converter's HEIC support only exists where the operating system/browser can decode HEIC — in practice, Safari on Apple devices.
+The same `.user.js` files also work in desktop userscript managers such as **Tampermonkey** or **Violentmonkey** (Chrome, Firefox, Edge, desktop Safari): install the manager, open a script's link above, and confirm. Note the Image Converter's HEIC support only exists where the operating system/browser can decode HEIC — in practice, Safari on Apple devices. The Book Reader's library uses the manager's standard GM storage, so it works in those managers too; without GM storage it still reads for the session, with positions kept in localStorage.
 
 ## License
 

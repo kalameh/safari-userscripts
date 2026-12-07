@@ -358,6 +358,322 @@ async function testConverter(browser) {
   }
 }
 
+// ------------------------------------------------------------- Reader suite
+// The GM stub is backed by the fixture origin's localStorage, so it behaves
+// like real manager storage: it survives page reloads inside one context.
+async function stubGm(page) {
+  await page.evaluate(function () {
+    window.GM = {
+      setValue: function (k, v) {
+        try { window.localStorage.setItem('gmstub:' + k, typeof v === 'string' ? v : JSON.stringify(v)); } catch (e) {}
+        return Promise.resolve();
+      },
+      getValue: function (k, d) {
+        var v = null;
+        try { v = window.localStorage.getItem('gmstub:' + k); } catch (e) {}
+        return Promise.resolve(v === null ? d : v);
+      },
+      deleteValue: function (k) {
+        try { window.localStorage.removeItem('gmstub:' + k); } catch (e) {}
+        return Promise.resolve();
+      }
+    };
+  });
+}
+
+async function gmDump(page) {
+  return page.evaluate(function () {
+    var out = {};
+    for (var i = 0; i < window.localStorage.length; i++) {
+      var k = window.localStorage.key(i);
+      if (k && k.indexOf('gmstub:') === 0) out[k.slice(7)] = window.localStorage.getItem(k);
+    }
+    return out;
+  });
+}
+
+async function injectReader(page) {
+  await page.goto(BASE + '/reader.html');
+  await page.addScriptTag({ path: path.join(SCRIPTS, 'minimal-book-reader.user.js') });
+  await page.waitForTimeout(250);
+}
+
+async function pickFile(page, triggerSelector, filePath) {
+  const chooserPromise = page.waitForEvent('filechooser', { timeout: 8000 });
+  await page.click(triggerSelector);
+  const chooser = await chooserPromise;
+  await chooser.setFiles(filePath);
+}
+
+async function waitContent(page, needle, timeout) {
+  await page.waitForFunction(function (n) {
+    var c = document.getElementById('mbr-content');
+    return c && c.textContent.indexOf(n) !== -1;
+  }, needle, { timeout: timeout || 10000 });
+}
+
+async function testReader(browser) {
+  const suite = 'reader';
+  console.log('\n== Minimal Book Reader ==');
+  const readerScript = path.join(SCRIPTS, 'minimal-book-reader.user.js');
+  void readerScript;
+  const deflatedPath = path.join(FIXTURES, 'sample-fa-deflated.epub');
+  const storedPath = path.join(FIXTURES, 'sample-fa-stored.epub');
+  const deflatedSize = fs.statSync(deflatedPath).size;
+
+  // ---- Context A: library, resume, delete (GM stub present)
+  {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const errors = [];
+    watchErrors(page, errors);
+    await page.goto(BASE + '/reader.html');
+    await stubGm(page);
+    await page.addScriptTag({ path: path.join(SCRIPTS, 'minimal-book-reader.user.js') });
+    await page.waitForTimeout(250);
+
+    const caps = await page.evaluate(function () {
+      var r = window.__mbrReader;
+      return {
+        backend: r.backend,
+        tooBig: r.checkLibraryCaps(11 * 1024 * 1024, []),
+        full: r.checkLibraryCaps(1024 * 1024, [{ sizeBytes: 30 * 1024 * 1024, storedBytes: 39 * 1024 * 1024 }]),
+        small: r.checkLibraryCaps(1024 * 1024, [])
+      };
+    });
+    check(suite, 'storage backend detected as GM', caps.backend === 'gm', 'backend=' + caps.backend);
+    check(suite, 'size guard refuses a >10 MB book', caps.tooBig.ok === false && caps.tooBig.reason === 'book',
+      JSON.stringify(caps.tooBig));
+    check(suite, 'size guard refuses when the ~40 MB library budget would break',
+      caps.full.ok === false && caps.full.reason === 'library', JSON.stringify(caps.full));
+    check(suite, 'size guard accepts a small book in an empty library', caps.small.ok === true);
+
+    // shelf first
+    await page.click('#minimal-book-reader-button');
+    await page.waitForTimeout(400);
+    const shelfState = await page.evaluate(function () {
+      var ov = document.getElementById('minimal-book-reader-overlay');
+      var shelf = document.getElementById('mbr-shelf');
+      return {
+        overlay: window.getComputedStyle(ov).display,
+        shelf: window.getComputedStyle(shelf).display,
+        shelfText: shelf.textContent
+      };
+    });
+    check(suite, 'floating button opens the overlay on the shelf', shelfState.overlay === 'flex' && shelfState.shelf === 'flex');
+    check(suite, 'shelf is titled «کتابخانهٔ من»', shelfState.shelfText.indexOf('کتابخانهٔ من') !== -1);
+    check(suite, 'empty shelf explains itself', shelfState.shelfText.indexOf('هنوز کتابی در کتابخانه ندارید') !== -1);
+
+    // open the DEFLATED epub from the picker
+    await pickFile(page, '#mbr-shelf-add', deflatedPath);
+    await waitContent(page, 'کتابفروشی');
+    const openState = await page.evaluate(function () {
+      var content = document.getElementById('mbr-content');
+      var img = content.querySelector('img');
+      return {
+        dir: content.getAttribute('dir'),
+        options: document.querySelectorAll('#mbr-chapter-select option').length,
+        firstOption: document.querySelector('#mbr-chapter-select option').textContent,
+        imgWidth: img ? img.naturalWidth : 0,
+        fontSize: parseFloat(window.getComputedStyle(content).fontSize)
+      };
+    });
+    check(suite, 'DEFLATED EPUB opens; Persian chapter renders RTL', openState.dir === 'rtl', 'dir=' + openState.dir);
+    check(suite, 'chapter list shows 2 chapters', openState.options === 2, 'options=' + openState.options);
+    check(suite, 'chapter title comes from the NCX («آغاز داستان»)', openState.firstOption.indexOf('آغاز داستان') !== -1,
+      openState.firstOption);
+    check(suite, 'embedded image renders (naturalWidth > 0)', openState.imgWidth > 0, 'naturalWidth=' + openState.imgWidth);
+
+    // font size +
+    await page.click('#mbr-font-plus');
+    await page.waitForTimeout(150);
+    const fontAfter = await page.evaluate(function () {
+      return parseFloat(window.getComputedStyle(document.getElementById('mbr-content')).fontSize);
+    });
+    check(suite, 'font + button increases the content font size', fontAfter > openState.fontSize,
+      openState.fontSize + ' -> ' + fontAfter);
+
+    // theme switch
+    const bgBefore = await page.evaluate(function () {
+      return window.getComputedStyle(document.getElementById('minimal-book-reader-overlay')).backgroundColor;
+    });
+    await page.click('button[data-mbr-theme="dark"]');
+    await page.waitForTimeout(150);
+    const bgAfter = await page.evaluate(function () {
+      return window.getComputedStyle(document.getElementById('minimal-book-reader-overlay')).backgroundColor;
+    });
+    check(suite, 'theme switch changes the overlay background', bgBefore !== bgAfter && bgAfter === 'rgb(23, 24, 28)',
+      bgBefore + ' -> ' + bgAfter);
+
+    // add to library
+    await page.click('#mbr-add-library');
+    let dump = {};
+    try {
+      await page.waitForFunction(function () {
+        for (var i = 0; i < window.localStorage.length; i++) {
+          if (window.localStorage.key(i) === 'gmstub:mbr-lib:index') return true;
+        }
+        return false;
+      }, null, { timeout: 8000 });
+    } catch (e) { /* asserted below */ }
+    dump = await gmDump(page);
+    let index = [];
+    try { index = JSON.parse(dump['mbr-lib:index'] || '[]'); } catch (e) { index = []; }
+    const chunkKeys = Object.keys(dump).filter(function (k) {
+      return k.indexOf('mbr-lib:') === 0 && k !== 'mbr-lib:index';
+    });
+    check(suite, 'book lands in the library index with its metadata',
+      index.length === 1 && index[0].title === 'کتاب آزمایشی' && index[0].sizeBytes === deflatedSize,
+      JSON.stringify(index).slice(0, 160));
+    check(suite, 'book bytes are stored as chunks in GM storage', chunkKeys.length >= 1,
+      'chunks=' + chunkKeys.length);
+
+    // chapter 2 + scroll -> position saved
+    await page.selectOption('#mbr-chapter-select', '1');
+    await waitContent(page, 'The Journey Begins');
+    await page.waitForTimeout(600);
+    await page.evaluate(function () {
+      document.getElementById('mbr-scroll').scrollTop = 220;
+    });
+    await page.waitForTimeout(1000);
+    dump = await gmDump(page);
+    const posKey = Object.keys(dump).filter(function (k) { return k.indexOf('mbr-pos:') === 0; })[0];
+    let pos = null;
+    try { pos = posKey ? JSON.parse(dump[posKey]) : null; } catch (e) { pos = null; }
+    check(suite, 'reading position is saved (chapter 2)', !!pos && pos.chapterIndex === 1,
+      posKey ? JSON.stringify(pos) : 'no mbr-pos key');
+
+    // close, reopen from the shelf -> resumes at chapter 2 with the toast
+    // (scroll back up first: the top bar auto-hides while scrolling down)
+    await page.evaluate(function () {
+      document.getElementById('mbr-scroll').scrollTop = 0;
+    });
+    await page.waitForTimeout(500);
+    await page.click('#mbr-close');
+    await page.waitForTimeout(300);
+    await page.click('#minimal-book-reader-button');
+    await page.locator('#mbr-shelf-list button[data-mbr-action="read"]').click();
+    await waitContent(page, 'The Journey Begins');
+    check(suite, 'reopening from the shelf resumes at chapter 2', true);
+    let toastText = '';
+    try {
+      await page.waitForFunction(function () {
+        var t = document.getElementById('mbr-toast');
+        return t && t.style.display !== 'none' && t.textContent.indexOf('ادامه از جای قبلی') !== -1;
+      }, null, { timeout: 4000 });
+      toastText = await page.evaluate(function () { return document.getElementById('mbr-toast').textContent; });
+    } catch (e) { /* asserted below */ }
+    check(suite, 'resume toast «ادامه از جای قبلی» is shown', toastText.indexOf('ادامه از جای قبلی') !== -1,
+      toastText);
+
+    // delete the book -> chunks, index entry and position all gone
+    await page.click('#mbr-open-shelf');
+    await page.locator('#mbr-shelf-list button[data-mbr-action="delete"]').click();
+    await page.waitForTimeout(200);
+    await page.locator('#mbr-shelf-list button[data-mbr-action="delete"]').click();
+    await page.waitForTimeout(600);
+    dump = await gmDump(page);
+    let indexAfter = null;
+    try { indexAfter = JSON.parse(dump['mbr-lib:index'] || 'null'); } catch (e) { indexAfter = null; }
+    const chunksAfter = Object.keys(dump).filter(function (k) {
+      return k.indexOf('mbr-lib:') === 0 && k !== 'mbr-lib:index';
+    });
+    const posAfter = Object.keys(dump).filter(function (k) { return k.indexOf('mbr-pos:') === 0; });
+    check(suite, 'delete empties the library index', Array.isArray(indexAfter) && indexAfter.length === 0,
+      JSON.stringify(indexAfter));
+    check(suite, 'delete removes all stored chunks', chunksAfter.length === 0, chunksAfter.join(','));
+    check(suite, 'delete removes the saved position', posAfter.length === 0, posAfter.join(','));
+    check(suite, 'no page errors (library flow)', errors.length === 0, errors.join(' | '));
+    await context.close();
+  }
+
+  // ---- Context B: STORED epub, TXT, corrupt file
+  {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const errors = [];
+    watchErrors(page, errors);
+    await page.goto(BASE + '/reader.html');
+    await stubGm(page);
+    await page.addScriptTag({ path: path.join(SCRIPTS, 'minimal-book-reader.user.js') });
+    await page.waitForTimeout(250);
+    await page.click('#minimal-book-reader-button');
+    await page.waitForTimeout(300);
+    await pickFile(page, '#mbr-shelf-add', storedPath);
+    await waitContent(page, 'کتابفروشی');
+    const storedDir = await page.evaluate(function () {
+      return document.getElementById('mbr-content').getAttribute('dir');
+    });
+    check(suite, 'STORED EPUB opens and renders RTL', storedDir === 'rtl', 'dir=' + storedDir);
+    await page.close();
+
+    const page2 = await context.newPage();
+    const errors2 = [];
+    watchErrors(page2, errors2);
+    await page2.goto(BASE + '/reader.html');
+    await stubGm(page2);
+    await page2.addScriptTag({ path: path.join(SCRIPTS, 'minimal-book-reader.user.js') });
+    await page2.waitForTimeout(250);
+    await page2.click('#minimal-book-reader-button');
+    await page2.waitForTimeout(300);
+    await pickFile(page2, '#mbr-shelf-add', path.join(FIXTURES, 'sample.txt'));
+    await waitContent(page2, 'مسافری خسته');
+    const txtParas = await page2.evaluate(function () {
+      return document.querySelectorAll('#mbr-content p').length;
+    });
+    check(suite, 'TXT file renders as paragraphs', txtParas >= 4, 'paragraphs=' + txtParas);
+    await page2.click('#mbr-close');
+    await page2.waitForTimeout(200);
+
+    // corrupt file -> Persian error, page stays alive
+    await page2.click('#minimal-book-reader-button');
+    await page2.waitForTimeout(300);
+    await pickFile(page2, '#mbr-shelf-add', path.join(FIXTURES, 'corrupt.epub'));
+    let errShown = false;
+    try {
+      await page2.waitForFunction(function () {
+        var m = document.getElementById('mbr-message');
+        return m && window.getComputedStyle(m).display !== 'none' &&
+          m.textContent.indexOf('سالم نیست') !== -1;
+      }, null, { timeout: 8000 });
+      errShown = true;
+    } catch (e) { errShown = false; }
+    check(suite, 'corrupt EPUB shows the Persian error message', errShown === true);
+    const fabAlive = await page2.evaluate(function () {
+      return !!document.getElementById('minimal-book-reader-button');
+    });
+    check(suite, 'page stays alive after the corrupt file', fabAlive === true);
+    check(suite, 'no page errors (stored/txt/corrupt flows)', errors.length + errors2.length === 0,
+      (errors.concat(errors2)).join(' | '));
+    await context.close();
+  }
+
+  // ---- Context C: no GM storage -> library disabled note, session reading ok
+  {
+    const context = await browser.newContext();
+    const page = await context.newPage();
+    const errors = [];
+    watchErrors(page, errors);
+    await injectReader(page);
+    const backendName = await page.evaluate(function () { return window.__mbrReader.backend; });
+    check(suite, 'without GM storage the backend falls back to local', backendName === 'local',
+      'backend=' + backendName);
+    await page.click('#minimal-book-reader-button');
+    await page.waitForTimeout(300);
+    const note = await page.evaluate(function () {
+      var n = document.getElementById('mbr-shelf-note');
+      return { display: window.getComputedStyle(n).display, text: n.textContent };
+    });
+    check(suite, 'shelf shows the library-unavailable note',
+      note.display !== 'none' && note.text.indexOf('کتابخانه در دسترس نیست') !== -1, note.text);
+    await pickFile(page, '#mbr-shelf-add', deflatedPath);
+    await waitContent(page, 'کتابفروشی');
+    check(suite, 'session reading still works without GM storage', true);
+    check(suite, 'no page errors (fallback flow)', errors.length === 0, errors.join(' | '));
+    await context.close();
+  }
+}
+
 // ------------------------------------------------------------------- main
 (async function main() {
   const server = await startServer();
@@ -371,6 +687,7 @@ async function testConverter(browser) {
     await testBanner(browser);
     await testPhishing(browser);
     await testConverter(browser);
+    await testReader(browser);
   } finally {
     await browser.close();
     server.close();
